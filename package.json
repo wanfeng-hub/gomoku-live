@@ -1,7 +1,7 @@
 {
   "name": "gomoku-live",
-  "version": "1.0.0",
-  "description": "分享链接即可联机游玩的网页五子棋工作台 - Express + Socket.IO + 服务端权威状态",
+  "version": "1.2.0",
+  "description": "分享链接即可联机游玩的网页五子棋工作台：一体化集成页面（匹配链接区 + 游戏创作区）· Express + Socket.IO + 服务端权威状态",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",

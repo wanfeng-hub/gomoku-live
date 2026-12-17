@@ -4,3 +4,5 @@ node_modules/
 npm-debug.log*
 .DS_Store
 *.log
+data/
+_tmp_srv.log
