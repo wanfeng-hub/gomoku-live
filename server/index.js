@@ -5,6 +5,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const { RoomManager } = require('./rooms');
+const updater = require('./updater');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -16,15 +17,35 @@ const io = new Server(server, {
 
 const rooms = new RoomManager(io);
 
-// 静态站点
-app.use(express.static(path.join(__dirname, '..', 'public')));
+// 静态站点：no-cache 让前端资源在代码更新后，用户刷新页面即可拿到新版本
+app.use(express.static(path.join(__dirname, '..', 'public'), {
+  setHeaders(res) { res.setHeader('Cache-Control', 'no-cache'); },
+}));
 
 // 健康检查 & 运维信息
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, ...rooms.stats() });
+  res.json({ ok: true, ...rooms.stats(), ...updater.status() });
 });
 app.get('/api/rooms', (_req, res) => {
   res.json([...rooms.rooms.values()].map((r) => rooms.publicRoom(r)));
+});
+
+// 版本信息：前端据此判断"新版本已就绪"并提示刷新
+app.get('/api/version', async (_req, res) => {
+  res.json({ version: await updater.currentVersion(), ...updater.status() });
+});
+
+// 主动触发一次更新检查（可选保护：设置 UPDATE_TOKEN 后需带 x-update-token 头）
+app.post('/api/admin/update', async (req, res) => {
+  const token = process.env.UPDATE_TOKEN;
+  if (token && req.get('x-update-token') !== token) {
+    return res.status(401).json({ ok: false, error: '未授权' });
+  }
+  try {
+    res.json({ ok: true, ...await updater.checkNow() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 io.on('connection', (socket) => {
@@ -85,6 +106,18 @@ function normalize(payload) {
 }
 
 rooms.startCleanup();
+
+// 自更新：后端代码变化时通知客户端并优雅退出，由 K8s 拉起新容器
+updater.start({
+  onRestart: () => {
+    io.emit('server-restarting', { reason: '新版本已部署，正在重启' });
+    setTimeout(() => {
+      io.close();
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 3000); // 兜底，避免挂起
+    }, 800);
+  },
+});
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[gomoku-live] 服务已启动: http://0.0.0.0:${PORT}`);

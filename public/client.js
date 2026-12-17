@@ -81,6 +81,7 @@ function connect() {
   socket.on('opponent-away', (data) => showToast(`${data.name} 断线了，等待其重连…`, 'error'));
   socket.on('opponent-left', (data) => showToast(`${data.name} 离开了房间`));
   socket.on('game-start', () => showToast('对局开始，黑棋先手！', 'success'));
+  socket.on('server-restarting', (data) => showToast(data?.reason || '服务正在更新…', 'success'));
   socket.on('room-dissolved', (data) => {
     showToast(data.reason, 'error');
     setTimeout(backToLobby, 1500);
@@ -324,5 +325,24 @@ canvas.addEventListener('click', async (e) => {
 
 window.addEventListener('resize', () => drawBoard());
 
+// ---------- 版本检查：改进部署后提示用户刷新即可运行新版本 ----------
+let currentVersion = null;
+async function checkVersion() {
+  try {
+    const res = await fetch('/api/version', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (currentVersion === null) { currentVersion = data.version; return; }
+    if (data.version !== currentVersion) {
+      currentVersion = data.version;
+      $('updateBanner').classList.remove('hidden');
+      showToast('已上线改进版本，点击顶部「点击刷新」即可体验', 'success');
+    }
+  } catch (_) { /* 网络波动，下次再查 */ }
+}
+$('btnReload').addEventListener('click', () => location.reload());
+
 // ---------- 启动 ----------
 connect();
+checkVersion();
+setInterval(checkVersion, 20000);
