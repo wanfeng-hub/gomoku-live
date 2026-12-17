@@ -327,14 +327,19 @@ window.addEventListener('resize', () => drawBoard());
 
 // ---------- 版本检查：改进部署后提示用户刷新即可运行新版本 ----------
 let currentVersion = null;
+function setVerBadge(v) {
+  const el = $('verBadge');
+  if (el && v) el.textContent = 'v ' + v;
+}
 async function checkVersion() {
   try {
     const res = await fetch('/api/version', { cache: 'no-store' });
     if (!res.ok) return;
     const data = await res.json();
-    if (currentVersion === null) { currentVersion = data.version; return; }
+    if (currentVersion === null) { currentVersion = data.version; setVerBadge(data.version); return; }
     if (data.version !== currentVersion) {
       currentVersion = data.version;
+      setVerBadge(data.version);
       $('updateBanner').classList.remove('hidden');
       showToast('已上线改进版本，点击顶部「点击刷新」即可体验', 'success');
     }
