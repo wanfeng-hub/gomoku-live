@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>五子棋 · 在线联机</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">⬟</span>
+        <span>五子棋 <small>在线联机</small></span>
+      </div>
+      <div class="topbar-right">
+        <span id="connDot" class="conn-dot" title="连接状态"></span>
+        <span id="connText" class="conn-text">未连接</span>
+      </div>
+    </header>
+
+    <!-- 大厅 -->
+    <section id="lobby" class="view">
+      <div class="hero">
+        <h1>一局五子棋，<br /><em>一个链接就够。</em></h1>
+        <p class="subtitle">创建房间 → 复制分享链接 → 好友点开即对战。无需注册，无需下载。</p>
+      </div>
+
+      <div id="inviteBanner" class="invite-banner hidden">
+        <span>🎯 你被邀请加入房间 <strong id="inviteCode"></strong></span>
+        <button id="btnInviteJoin" class="btn btn-primary">输入昵称加入</button>
+      </div>
+
+      <div class="lobby-grid">
+        <div class="card">
+          <div class="card-icon">✚</div>
+          <h2>创建房间</h2>
+          <p>新建对局，把链接发给好友</p>
+          <button id="btnCreate" class="btn btn-primary">创建房间</button>
+        </div>
+        <div class="card">
+          <div class="card-icon">⚡</div>
+          <h2>快速匹配</h2>
+          <p>自动进入等待中的空房间</p>
+          <button id="btnQuick" class="btn btn-secondary">快速匹配</button>
+        </div>
+        <div class="card">
+          <div class="card-icon">🔗</div>
+          <h2>加入房间</h2>
+          <p>输入 6 位房间号加入好友对局</p>
+          <div class="code-row">
+            <input id="codeInput" maxlength="6" placeholder="房间号" autocomplete="off" />
+            <button id="btnJoin" class="btn btn-secondary">加入</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="nickname-row">
+        <label for="nameInput">你的昵称</label>
+        <input id="nameInput" maxlength="16" placeholder="玩家" autocomplete="off" />
+        <span class="hint">昵称仅在本机保存</span>
+      </div>
+    </section>
+
+    <!-- 房间 -->
+    <section id="room" class="view hidden">
+      <div class="room-header">
+        <div class="room-code-box">
+          <span class="room-code-label">房间号</span>
+          <strong id="roomCode">------</strong>
+        </div>
+        <div class="room-actions">
+          <button id="btnShare" class="btn btn-primary">📋 复制分享链接</button>
+          <button id="btnLeave" class="btn btn-ghost">离开房间</button>
+        </div>
+      </div>
+
+      <div class="room-layout">
+        <div class="board-panel">
+          <div id="turnBanner" class="turn-banner">等待玩家加入…</div>
+          <div class="board-wrap">
+            <canvas id="board"></canvas>
+            <div id="resultOverlay" class="result-overlay hidden">
+              <div class="result-card">
+                <div id="resultIcon" class="result-icon">🏆</div>
+                <div id="resultText" class="result-text">对局结束</div>
+                <button id="btnRematch" class="btn btn-primary">再来一局</button>
+              </div>
+            </div>
+          </div>
+          <div id="boardHint" class="board-hint">黑棋先手 · 点击交叉点落子</div>
+        </div>
+
+        <aside class="side-panel">
+          <div id="seat0" class="player-card">
+            <div class="avatar black">●</div>
+            <div class="player-meta">
+              <div class="player-name">等待加入…</div>
+              <div class="player-status">黑棋 · 房主</div>
+            </div>
+            <div class="ready-tag hidden">已准备</div>
+          </div>
+          <div class="versus">VS</div>
+          <div id="seat1" class="player-card">
+            <div class="avatar white">●</div>
+            <div class="player-meta">
+              <div class="player-name">等待加入…</div>
+              <div class="player-status">白棋</div>
+            </div>
+            <div class="ready-tag hidden">已准备</div>
+          </div>
+
+          <button id="btnReady" class="btn btn-primary btn-block">准备开始</button>
+          <div class="side-tips">
+            <p>💡 分享链接会自动带上房间号，对方打开即可加入。</p>
+            <p>🔄 掉线后 60 秒内刷新页面会自动回到对局。</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 提示条 -->
+    <div id="toast" class="toast hidden"></div>
+    <div id="reconnectBanner" class="reconnect-banner hidden">
+      ⚠️ 连接已断开，正在自动重连… <span id="reconnectCount"></span>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/client.js"></script>
+</body>
+</html>

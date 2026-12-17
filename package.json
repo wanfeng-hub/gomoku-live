@@ -1,0 +1,21 @@
+{
+  "name": "gomoku-live",
+  "version": "1.0.0",
+  "description": "分享链接即可联机游玩的网页五子棋工作台 - Express + Socket.IO + 服务端权威状态",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/simulate.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  },
+  "license": "MIT"
+}
