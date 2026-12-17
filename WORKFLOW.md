@@ -78,8 +78,8 @@
 
 | 方式 | 用户动作 | 我能做什么 |
 | --- | --- | --- |
-| **PAT 授权（推荐）** | 在 https://github.com/settings/tokens/new 生成 classic PAT、勾选 `repo`，把 token 发我一次 | 用 `POST /user/repos` 自动建仓 + `git push` 全自动，无需用户再介入 |
-| GitHub 连接器授权 | 在连接器管理里连接/信任 GitHub（或完成设备码授权） | 直接调用连接器能力读写仓库；若 App 权限不含建仓，则回退 PAT |
+| **PAT 授权（唯一可建仓路径，推荐）** | 在 https://github.com/settings/tokens/new 生成 classic PAT、勾选 `repo`，把 token 发我一次 | 用 `POST /user/repos` 自动建仓 + `git push` 全自动，无需用户再介入 |
+| GitHub 连接器授权 | 在连接器管理里连接/信任 GitHub（或完成设备码授权） | 只能用于**读取**仓库信息；**不能建仓**（见下方平台限制），建仓一律回退 PAT |
 | 已授权浏览器 | 完成一次 GitHub 网页登录授权（登录态保留在内置浏览器） | 由我在已授权的内置浏览器里操作网页完成建仓，**用户不动手** |
 
 > 授权凭据只走环境变量（`GH_TOKEN`）或连接器通道，**绝不写入仓库文件**；推送结束后立即把 remote 改回无凭据 URL。
@@ -94,7 +94,7 @@
 
 ### 权限边界（重要，避免白试）
 
-- GitHub **连接器**的 `create_repository` / `push_files` / `create_or_update_file` 在本账号下返回 **403 `Resource not accessible by integration`**：这是集成 App 的权限范围问题，重连授权不改变 App 定义 → **不要反复重试，直接用 PAT 路径**。
+- GitHub **连接器**的 `create_repository` / `push_files` / `create_or_update_file` 在本账号下返回 **403 `Resource not accessible by integration`**：GitHub App 的 installation token 无法用于 `/user/repos` 这类用户级端点，属**平台限制**，重连授权不改变 App 定义（已实测：重连后仍 403）→ **不要反复重试，也不要让用户去改 App 权限，直接用 PAT 路径**。用户只需给一次 PAT，建仓推送全由我完成。
 - 本机代理到 `github.com` / `api.github.com` 偶发 502 / 超时（间歇性）。不通时重试即可；线上 Sealos 服务不受影响，仍正常可用。
 - 若连 API 也不通且用户已授权浏览器，可由我在已授权的内置浏览器里完成，**仍然不需要用户本人建仓库**。
 
