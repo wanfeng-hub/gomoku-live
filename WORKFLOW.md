@@ -3,6 +3,7 @@
 > **用途**：下次要设计任意网页联机游戏时，调取本文档，按「阶段 0 → 4」顺序执行即可。
 > **已验证案例**：gomoku-live（五子棋）· GitHub `wanfeng-hub/gomoku-live` · Sealos 杭州区 · https://ofeqljtdcovk.sealoshzh.site/
 > **核心目标**：分享一个网址链接，好友点开即可联机游玩；后续改进只需对话提需求，刷新网址即见新版本。
+> **分工约定**：用户只做「布置需求 + 一次性授权 + 提改进方向」；**建仓库、推代码、建服务器、改代码全部由我直接对接 GitHub / Sealos 完成**。用户不需要本人建仓库。
 
 ---
 
@@ -67,18 +68,35 @@
 
 ---
 
-## 阶段 2 · GitHub 建立资源库
+## 阶段 2 · GitHub 建立资源库（**用户不建仓库，只授权**）
+
+**硬性约定：建仓、推送全部由我直接对接 GitHub 完成。用户全程不需要打开 github.com/new、不需要手动建空仓库、不需要填表单。用户唯一要做的是「授权」一次。**
 
 **顺序要求：基础版跑通之后才建仓、才推送。**
 
-1. 仓库名用小写连字符（如 `gomoku-live`），**必须 Public**（Sealos 容器要能 clone）。
-2. 建仓方式优先级：
-   - GitHub 连接器 `create_repository`：常见 **403 `Resource not accessible by integration`**（集成 App 无建仓权限，重连授权也无效）→ 立即换下一条
-   - 已登录 GitHub 的浏览器打开 `https://github.com/new` 新建**完全空的公开仓库**（不勾 README/.gitignore/license）
-   - 或用户提供有 `repo` 权限的 PAT，用 `git` 命令行建仓推送
-3. 推送：`git init` → `git add -A` → `git commit` → 分支命名为 `main` → 带 PAT 的 remote 推送 → **推送后立即把 remote 改回无凭据 URL**。
-4. 网络提示：本机代理到 `github.com` / `api.github.com` 偶发 502，可重试；持续不通时改用 GitHub 网页端编辑文件，或稍后再推。
-5. 仓库内容必须包含 `scripts/start.sh`（幂等启动脚本）与 `server/updater.js`，否则阶段 4 的"刷新即生效"不成立。
+### 授权方式（用户只做这一步）
+
+| 方式 | 用户动作 | 我能做什么 |
+| --- | --- | --- |
+| **PAT 授权（推荐）** | 在 https://github.com/settings/tokens/new 生成 classic PAT、勾选 `repo`，把 token 发我一次 | 用 `POST /user/repos` 自动建仓 + `git push` 全自动，无需用户再介入 |
+| GitHub 连接器授权 | 在连接器管理里连接/信任 GitHub（或完成设备码授权） | 直接调用连接器能力读写仓库；若 App 权限不含建仓，则回退 PAT |
+| 已授权浏览器 | 完成一次 GitHub 网页登录授权（登录态保留在内置浏览器） | 由我在已授权的内置浏览器里操作网页完成建仓，**用户不动手** |
+
+> 授权凭据只走环境变量（`GH_TOKEN`）或连接器通道，**绝不写入仓库文件**；推送结束后立即把 remote 改回无凭据 URL。
+
+### 我来执行的动作
+
+1. 一条命令完成：`GH_TOKEN=<授权> sh scripts/github-setup.sh [owner/repo]`
+   （`scripts/github-setup.sh`：`GET /user` 校验身份 → `GET /repos/...` 判断存在 → 不存在则 `POST /user/repos` 建公开空仓库 → 配置临时 remote → `git push main` → 清除凭据）
+2. 仓库名小写连字符（如 `gomoku-live`），**必须 Public**（Sealos 容器要能 clone），分支 `main`。
+3. 建仓即幂等：仓库已存在会跳过创建，因此「改进对话」每轮推送可复用同一脚本，不会重复建仓。
+4. 仓库内容必须包含 `scripts/start.sh`（幂等启动脚本）与 `server/updater.js`，否则阶段 4 的"刷新即生效"不成立。
+
+### 权限边界（重要，避免白试）
+
+- GitHub **连接器**的 `create_repository` / `push_files` / `create_or_update_file` 在本账号下返回 **403 `Resource not accessible by integration`**：这是集成 App 的权限范围问题，重连授权不改变 App 定义 → **不要反复重试，直接用 PAT 路径**。
+- 本机代理到 `github.com` / `api.github.com` 偶发 502 / 超时（间歇性）。不通时重试即可；线上 Sealos 服务不受影响，仍正常可用。
+- 若连 API 也不通且用户已授权浏览器，可由我在已授权的内置浏览器里完成，**仍然不需要用户本人建仓库**。
 
 ---
 
@@ -189,8 +207,8 @@ server/updater.js 发现新 commit
 
 | 现象 | 原因 / 对策 |
 | --- | --- |
-| GitHub 连接器建仓 403 | 集成 App 无建仓权限，重连无效；改用浏览器网页建仓或 PAT |
-| 连接器 `push_files` 403 | 同上，只有 `git + PAT` 能写 |
+| GitHub 连接器建仓 403 | 集成 App 无建仓权限，重连无效；**别反复重试**，直接用 PAT 走 `scripts/github-setup.sh` 调 API 自动建仓 |
+| 连接器 `push_files` / `create_or_update_file` 403 | 同上，只有 `git + PAT` 能写；用户只需授权一次，建仓推送都由我完成 |
 | 本机 curl / git push 到 GitHub 502 或超时 | 沙箱代理出口限制，间歇性；重试或走浏览器网页端 |
 | Singapore 提示"新应用已被禁止创建" | 可用区已下线，切 Hangzhou H / Beijing A |
 | 登录后 workspace 不是用户的 My Workspace | 区域不同导致，切到杭州即对应 |
@@ -211,11 +229,13 @@ server/updater.js 发现新 commit
 断线重连、多游戏扩展），我不填的项由你给推荐值，确认清单后再开工。
 
 基础版完成后按顺序执行：
-1. 在 GitHub 建立公开资源库并推送完整源码（含 scripts/start.sh 幂等启动脚本与 server/updater.js 自更新模块）；
+1. **由你直接对接 GitHub** 建立公开资源库并推送完整源码（含 scripts/start.sh 幂等启动脚本与
+   server/updater.js 自更新模块）。我本人不建仓库、不打开 github.com/new，只负责授权：
+   如需凭据，明确列出要哪种授权（PAT / 连接器授权），我授权一次即可，之后建仓与推送都不用我参与；
 2. 在 Sealos 上建立服务器，**注意选择合适地区**（避开已下线的 Singapore，优先 Hangzhou H / Beijing A），
    配置公网访问、容器端口 3000，拿到可分享的网址；
 3. 建立「游戏修改对话」：我按"改进：①…②…"提方向，你实现代码、回归测试、推送并触发线上更新，
    我刷新网址即可运行改进版本，每轮改动记入 CHANGELOG.md。
 
-每步简要汇报，需要我授权或提供账号信息时明确列出。
+每步简要汇报；凡是需要我「授权」的地方一次性列清楚，但不要把「建仓库」变成我的操作步骤。
 ```

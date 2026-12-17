@@ -1,15 +1,14 @@
 #!/bin/sh
-# 一键发布一轮「改进对话」的成果：推送 GitHub → 触发线上更新 → 校验版本。
+# 一键发布一轮「改进对话」的成果：对接 GitHub（自动建仓+推送）→ 触发线上更新 → 校验版本。
 # 用法：sh scripts/publish.sh
-# 可选环境变量：PUBLIC_BASE_URL（线上地址）、UPDATE_TOKEN（保护管理端点）、GIT_REMOTE
+# 可选环境变量：GH_TOKEN（GitHub 授权，仅首次建仓需要）、GITHUB_REPO、PUBLIC_BASE_URL、UPDATE_TOKEN
 set -e
 cd "$(dirname "$0")/.."
 
 BASE="${PUBLIC_BASE_URL:-https://ofeqljtdcovk.sealoshzh.site}"
-REMOTE="${GIT_REMOTE:-origin}"
 
-echo "[publish] 1/3 推送代码到 GitHub …"
-git push "$REMOTE" main
+echo "[publish] 1/3 对接 GitHub（仓库不存在则自动创建，然后推送）…"
+sh scripts/github-setup.sh
 
 echo "[publish] 2/3 触发线上立即更新 …"
 if [ -n "$UPDATE_TOKEN" ]; then
