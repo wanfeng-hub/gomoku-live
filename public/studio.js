@@ -31,6 +31,7 @@
 
   let state = null;
   let catalog = null;
+  let uiGame = null; // 创作区逻辑面板当前选中的游戏类型（与大厅选游戏独立）
   const cands = { art: [], bgm: [], sfx: [], win: [], fx: [] };
   let preview = null; // 本地试听：{ id, timer }
   let appliedBgmId = null;
@@ -449,14 +450,44 @@
     }
   }
 
+  function gameMeta(gameId) {
+    const list = (catalog && catalog.games) || [];
+    return list.find((g) => g.id === gameId) || null;
+  }
+
+  /** 通用规则摘要：按插件 fields 逐项取选项名拼接 */
+  function summaryOf(gameId, cfg) {
+    const meta = gameMeta(gameId);
+    if (!meta || !cfg) return '';
+    return meta.fields
+      .map((f) => {
+        const hit = (f.options || []).find((o) => String(o.id) === String(cfg[f.key]));
+        return hit ? hit.name : '';
+      })
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  function currentGameId() {
+    const list = (catalog && catalog.games) || [];
+    if (uiGame && list.some((g) => g.id === uiGame)) return uiGame;
+    uiGame = (catalog && catalog.defaultGame && list.some((g) => g.id === catalog.defaultGame))
+      ? catalog.defaultGame
+      : (list[0] ? list[0].id : null);
+    return uiGame;
+  }
+
   // =====================================================================
   // 操作
   // =====================================================================
   async function postLogic(patch) {
+    const gid = currentGameId();
+    if (!gid) return;
+    const cur = (state.logic && state.logic[gid]) || {};
     try {
-      const data = await api('/api/studio/logic', { ...state.logic, ...patch });
+      const data = await api('/api/studio/logic', { game: gid, ...cur, ...patch });
       applyState(data.studio);
-      toast('底层逻辑已生效：' + logicSummary(data.studio.logic), 'success');
+      toast(`${gameMeta(gid)?.name || gid} 底层逻辑已生效：${summaryOf(gid, data.studio.logic[gid])}`, 'success');
     } catch (err) { toast(err.message, 'error'); }
   }
 
@@ -505,12 +536,6 @@
     if (panelBtn) panelBtn.textContent = Sound.muted ? '♪ 已静音，点此开启' : '♪ 开关配乐';
   }
 
-  function logicSummary(l) {
-    const first = l.firstPlayer === 1 ? '黑棋先手' : l.firstPlayer === 2 ? '白棋先手' : '随机先手';
-    const turn = l.turnSeconds ? `每步 ${l.turnSeconds} 秒（超时自动落子）` : '不限时';
-    return `${l.size}×${l.size} · ${l.winLength} 连获胜 · ${first} · ${turn}`;
-  }
-
   function fxSummary(fx) {
     return `落子 ${NAME_MAPS.place[fx.place] || fx.place} · 胜利 ${NAME_MAPS.win[fx.win] || fx.win} · 标记 ${NAME_MAPS.last[fx.last] || fx.last} · 氛围 ${NAME_MAPS.ambient[fx.ambient] || fx.ambient}`;
   }
@@ -538,16 +563,57 @@
     });
   }
 
-  // ---------- 底层逻辑 ----------
+  // ---------- 底层逻辑（按游戏类型动态渲染） ----------
   function renderLogic() {
-    const opts = catalog.options;
-    const l = state.logic;
-    renderSeg($('segSize'), opts.size.map((n) => ({ id: n, name: `${n}×${n}` })), l.size, (v) => postLogic({ size: Number(v) }));
-    renderSeg($('segWin'), opts.winLength.map((n) => ({ id: n, name: `${n} 连` })), l.winLength, (v) => postLogic({ winLength: Number(v) }));
-    renderSeg($('segFirst'), opts.firstPlayer, l.firstPlayer, (v) => postLogic({ firstPlayer: Number(v) }));
-    renderSeg($('segTurn'), opts.turnSeconds, l.turnSeconds, (v) => postLogic({ turnSeconds: Number(v) }));
+    if (!catalog || !catalog.games || !catalog.games.length) return;
+    const gid = currentGameId();
+    const meta = gameMeta(gid);
+    const st = (state.logic && state.logic[gid]) || {};
+
+    // 游戏类型切换 chips
+    const tabs = $('logicGameTabs');
+    if (tabs) {
+      tabs.textContent = '';
+      catalog.games.forEach((g) => {
+        const b = el('button', 'chip' + (g.id === gid ? ' active' : ''), g.name);
+        b.type = 'button';
+        b.title = g.desc || '';
+        b.addEventListener('click', () => { uiGame = g.id; renderLogic(); });
+        tabs.appendChild(b);
+      });
+    }
+    $('logicGameMeta').textContent = `${meta.familyName} · ${meta.tagline}`;
+    $('logicGameDesc').textContent = `${meta.desc} 当前规则：${summaryOf(gid, st)}`;
+
+    // 动态字段（schema 驱动）
+    const fieldsEl = $('logicFields');
+    if (fieldsEl) {
+      fieldsEl.textContent = '';
+      meta.fields.forEach((f) => {
+        const field = el('div', 'field');
+        field.appendChild(el('label', '', f.label));
+        const seg = el('div', 'seg');
+        renderSeg(seg, f.options || [], st[f.key], (v) => postLogic({ [f.key]: Number(v) }));
+        field.appendChild(seg);
+        fieldsEl.appendChild(field);
+      });
+    }
+
+    // 玩法预设
+    const presetsEl = $('logicPresets');
+    if (presetsEl) {
+      presetsEl.textContent = '';
+      (meta.presets || []).forEach((p) => {
+        const b = el('button', 'chip', p.name);
+        b.type = 'button';
+        b.title = `一键套用：${p.name}`;
+        b.addEventListener('click', () => postLogic({ ...p.cfg }));
+        presetsEl.appendChild(b);
+      });
+    }
+
     const hint = $('logicHint');
-    if (hint) hint.textContent = '当前生效：' + logicSummary(l) + '（点选即刻生效；对局中的棋盘保持本局规则，下一局生效）';
+    if (hint) hint.textContent = `${meta.name} 当前生效：${summaryOf(gid, st)}（点选即刻生效；该游戏对局中的房间保持本局规则，下一局生效）`;
   }
 
   // ---------- 美术资源 ----------
@@ -625,7 +691,7 @@
       b.title = '点击采用并试听';
       b.addEventListener('click', async () => {
         Sound.ensure();
-        const applied = await postApply(category, p.id, `${category === 'sfx' ? '落子音效' : '胜利音效'}已切换为「${p.name}」`);
+        const applied = await postApply(category, p.id, `${category === 'sfx' ? '行动音效' : '胜利音效'}已切换为「${p.name}」`);
         if (applied) Sound.sfx(applied.music[category]);
       });
       target.appendChild(b);
@@ -708,7 +774,7 @@
       const use = el('button', 'btn btn-primary btn-sm', applied ? '已采用' : '采用');
       use.type = 'button';
       use.addEventListener('click', async () => {
-        const st = await postApply('sfx', c.id, `落子音效已切换为「${c.name}」`);
+        const st = await postApply('sfx', c.id, `行动音效已切换为「${c.name}」`);
         if (st) Sound.sfx(st.music.sfx);
       });
       row.append(main, pv, use);
@@ -743,7 +809,7 @@
   // ---------- 特效氛围 ----------
   function renderFx() {
     const fx = state.fx;
-    renderSeg($('segPlace'), catalog.placeFx, fx.place, (v) => postApply('fxPlace', v, '落子动效已更新'));
+    renderSeg($('segPlace'), catalog.placeFx, fx.place, (v) => postApply('fxPlace', v, '行动动效已更新'));
     renderSeg($('segLast'), catalog.lastMarks, fx.last, (v) => postApply('fxLast', v, '最后一手标记已更新'));
     renderSeg($('segWinFx'), catalog.winFx, fx.win, (v) => {
       postApply('fxWin', v, '胜利特效已更新').then((st) => {
@@ -838,7 +904,7 @@
       if (!list) return;
       cands.sfx = list;
       renderSfxCandidates();
-      toast(`已合成 ${list.length} 种落子音效候选，可试听后采用`, 'success');
+      toast(`已合成 ${list.length} 种行动音效候选，可试听后采用`, 'success');
     });
     const btnWin = $('btnGenWin');
     btnWin?.addEventListener('click', async () => {
@@ -885,6 +951,9 @@
     const data = await api('/api/studio');
     catalog = data.catalog;
     buildNameMaps(catalog);
+    const saved = localStorage.getItem('wb_game');
+    const games = (catalog && catalog.games) || [];
+    uiGame = saved && games.some((g) => g.id === saved) ? saved : (catalog.defaultGame || (games[0] && games[0].id) || null);
     state = null;
     appliedBgmId = null;
     applyState(data.studio);
@@ -906,6 +975,10 @@
     toggleMusic() { Sound.ensure(); setMuted(!Sound.muted); },
     getState: () => state,
     getCatalog: () => catalog,
+    gameCfg(gameId) {
+      return state && state.logic && gameId ? state.logic[gameId] || null : null;
+    },
+    summaryOf,
     boardPalette() {
       const list = (catalog && catalog.boardThemes) || [];
       const found = list.find((t) => state && state.art && t.id === state.art.boardTheme);

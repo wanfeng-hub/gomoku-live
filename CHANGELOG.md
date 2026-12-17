@@ -16,6 +16,48 @@
 
 ---
 
+## v1.3.0 · 2026-12-17 · 多类型游戏框架落地（游戏插件化，不再局限于五子棋）
+
+**从「五子棋工作台」升级为「面向所有类型游戏的联机工作台」**：规则引擎抽成插件契约，房间、匹配、监控、创作区底层逻辑与前端渲染全部按游戏自动适配。打开仍是同一个集成页面（匹配链接区 + 游戏创作区）。
+
+### 游戏插件框架（`server/games/`）
+- 插件定义契约：`id / name / family(turn|realtime) / familyName / view / tagline / desc / tags / seatNames / fields / presets / defaults / sanitize / describe / createEngine / tickMs`
+- 引擎契约：`reset(cfg?) / input(color, payload) / snapshot()`，回合制另有 `autoMove(color)`（超时自动行动），实时制另有 `tick()`（定时推进）
+- 注册表 `registry`：`get / has / ids / all / defaultDef / list`；未知游戏在 `create-room / quick-match` 返回 `「未知的游戏类型」`
+- 统一快照字段：`kind / cols / rows / size / current / winner(0,1,2,3) / moveCount / lastMove / winLine / firstPlayer`，网格另有 `gravity / board / variant / legal / counts / passed`，实时另有 `snakes / food / wrap / speedMs / eatSeq / lastEat / winnerReason`
+- 房间调度按家族分流：`turn` → 回合校验 + 可选的 `turnSeconds` 步时（超时调 `autoMove`，广播 `turn-timeout`）；`realtime` → `_startTick` 定时 `tick()` 并广播快照，离开/解散/热更新时清理定时器，`turnSeq` 守卫防旧定时器污染
+- 匹配池按 `gameId` 隔离；`applyLogic(gameId)` 只重开该游戏等待中的房间（`'*'` 为全部），其他游戏房间不受影响
+
+### 内置 5 种玩法引擎
+| 游戏 | 家族 / 视图 | 要点 |
+| --- | --- | --- |
+| 五子棋 `gomoku` | 回合 / grid 交叉点 | 通用网格 N 连，9/13/15/19 路，3–6 连，先手、步时 |
+| 四子棋 `connect4` | 回合 / grid 格子 + 重力 | 点列投放落到底行，6–8 列 × 5–7 行，3–5 连 |
+| 井字棋 `tictactoe` | 回合 / grid 交叉点 | 3/4/5 路，3–5 连，和棋 `winner=3` |
+| 黑白棋 `reversi` | 回合 / grid 格子 + 翻转 | 中央 2×2 开局、夹击翻转、无子可下自动跳过（`passed`）、终局数子，平局 `winner=3` |
+| 双人贪吃蛇 `snake` | 实时 / snake | 双蛇定时移动、吃果实变长得分、撞墙/撞身/迎头出局、可选穿墙循环，存活者胜 |
+
+### 匹配链接区
+- 大厅顶部新增「选择要玩的游戏」卡片（5 张，含族别徽章与当前规则摘要），选择持久化在 `localStorage.wb_game`；大厅「当前规则」随卡片与创作区改动联动
+- 房间页新增游戏徽章 `#roomGameTag`；座位名来自插件（黑棋/白棋、红方/黄方、青蛇/橙蛇）；结算浮层新增副标题显示 `winnerReason`
+- 棋盘统一渲染器：按 `room.game.kind` 分发 `drawGrid`（交叉点 / 格子布局；四子棋圆形槽位、黑白棋棋盘格与可下点提示、贪吃蛇场地/蛇身/果实）与 `drawSnake`
+- 输入统一：棋类画布点击（重力模式只传 `{x}`，格子布局取 floor，交叉点四舍五入）；贪吃蛇支持方向键 / WASD / 屏幕方向键 `#snakePad`，发 `{dir}`
+- 运行监控：`/api/ops` 新增 `games:[{id,name,family,rooms}]`；面板新增「游戏分布」`#opsGameDist`，活跃房间行显示 `游戏名 · 玩家 · 规则摘要 · 手数`
+- 兼容旧事件：`input` 与 `move` 均可用于操作
+
+### 游戏创作区
+- 「底层逻辑」改为多游戏页签（`#logicGameTabs`）+ 按插件 `fields` schema 动态生成控件（`#logicFields`）+ 每游戏预设 chips（`#logicPresets`）；切游戏即切表单
+- 逻辑配置按游戏分桶保存：`studio.logic[gameId]`；`POST /api/studio/logic {game, …}` 只改对应游戏并广播；旧版扁平配置自动迁移到 `logic.gomoku`
+- `POST /api/studio/reset {category:'logic', game}` 单游戏重置
+- 美术 / 音乐音效 / 特效三层保持为全局资源，对全部游戏生效（行动音效/动效同时服务落子、投放与吃果实）
+- 文案统一为「行动」而非「落子」
+
+### 测试与验证
+- `test/simulate.js` 重写扩充至 330 项断言：插件契约、5 个引擎规则（含四子棋重力、黑白棋翻转/跳过、贪吃蛇移动/进食/撞墙/迎头/穿墙）、分游戏逻辑隔离与热更新、ops 游戏分布、多游戏双人联机（四子棋 + 贪吃蛇）、步时超时与换手、解散房间
+- 无头 Edge 实测集成页面 50 项检查全通过：5 张游戏卡、动态逻辑面板切游戏/预设/字段修改隔离、美术生成→选择→替换、配乐/特效生成采用、四子棋 UI 点击四连获胜、贪吃蛇键盘+屏幕方向键+掉头拒绝+撞墙结算、监控游戏分布、移动端 390 无溢出、控制台零报错
+
+---
+
 ## v1.2.0 · 2026-12-17 · 一体化集成工作台（匹配链接区 × 游戏创作区）
 
 **打开网址就是集成页面**，不再是「只有大厅 + 房间」的单功能页；工作流同步升级（`WORKFLOW.md` 新增阶段 1B 集成页面规范）。

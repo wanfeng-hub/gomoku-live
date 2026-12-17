@@ -5,6 +5,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const { RoomManager } = require('./rooms');
+const { registry } = require('./games');
 const studio = require('./studio');
 const updater = require('./updater');
 
@@ -21,11 +22,11 @@ app.use(express.json({ limit: '64kb' }));
 studio.init({
   onChange: (state, change) => {
     io.emit('studio-update', state);
-    if (change?.logic) rooms.applyLogic();
+    if (change?.logic) rooms.applyLogic(change.logic === true ? '*' : change.logic);
   },
 });
 
-const rooms = new RoomManager(io, { getLogic: () => studio.getLogic() });
+const rooms = new RoomManager(io, { getLogic: (gameId) => studio.getLogic(gameId) });
 
 // ---------- 线上版本缓存（避免每次请求都起一个 git 子进程） ----------
 let cachedVersion = 'dev';
@@ -51,6 +52,7 @@ app.get('/health', (_req, res) => {
 app.get('/api/ops', (_req, res) => {
   const st = rooms.stats();
   const mem = process.memoryUsage();
+  const byGame = rooms.countByGame();
   res.json({
     ok: true,
     version: cachedVersion,
@@ -67,6 +69,7 @@ app.get('/api/ops', (_req, res) => {
     online: io.engine?.clientsCount ?? 0,
     paused: rooms.paused,
     announce: lastAnnounce,
+    games: registry.list().map((g) => ({ id: g.id, name: g.name, family: g.family, rooms: byGame[g.id] || 0 })),
     process: {
       uptimeSec: Math.floor(process.uptime()),
       memoryMB: Math.round(mem.rss / 1048576),
@@ -99,7 +102,8 @@ app.get('/api/studio', (_req, res) => {
 
 app.post('/api/studio/logic', (req, res) => {
   try {
-    res.json({ ok: true, studio: studio.setLogic(req.body || {}) });
+    const body = req.body || {};
+    res.json({ ok: true, studio: studio.setLogic(body.game, body) });
   } catch (err) { sendError(res, err); }
 });
 
@@ -120,7 +124,7 @@ app.post('/api/studio/apply', (req, res) => {
 app.post('/api/studio/reset', (req, res) => {
   try {
     const body = req.body || {};
-    res.json({ ok: true, studio: studio.reset(body.category || 'all') });
+    res.json({ ok: true, studio: studio.reset(body.category || 'all', { game: body.game }) });
   } catch (err) { sendError(res, err); }
 });
 
@@ -207,11 +211,14 @@ io.on('connection', (socket) => {
     ack?.({ ok: true });
   });
 
-  socket.on('move', (payload, ack) => {
-    const result = rooms.move(socket.id, payload?.x, payload?.y);
+  // 统一输入事件：payload 由各游戏引擎解释（网格 {x,y} / 贪吃蛇 {dir} …）；保留 move 别名
+  const onInput = (payload, ack) => {
+    const result = rooms.move(socket.id, payload || {});
     if (result.error) return ack?.({ ok: false, error: result.error });
     ack?.({ ok: true });
-  });
+  };
+  socket.on('input', onInput);
+  socket.on('move', onInput);
 
   socket.on('rematch', (_payload, ack) => {
     const result = rooms.rematch(socket.id);
@@ -231,6 +238,7 @@ function normalize(payload) {
   return {
     name: String(payload?.name || '匿名玩家').slice(0, 16),
     token: String(payload?.token || ''),
+    game: payload?.game === undefined || payload?.game === null ? '' : String(payload.game).slice(0, 24),
   };
 }
 

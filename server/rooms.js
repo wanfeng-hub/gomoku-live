@@ -1,17 +1,25 @@
 'use strict';
 
-const { Gomoku } = require('./gomoku');
+/**
+ * 房间与对局编排（与具体玩法解耦）
+ * - 通过游戏注册表按 gameId 创建引擎；规则从创作区实时读取
+ * - 回合制家族（family = 'turn'）：步时倒计时，超时由服务端 autoMove 自动行动
+ * - 实时家族（family = 'realtime'）：固定间隔 tick 推进，玩家输入只改方向/操作
+ * - 匹配、分享链接、断线重连、再来一局、维护开关、逻辑热更新对各游戏类型一致
+ */
+
+const { registry: defaultRegistry } = require('./games');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 去掉易混淆字符
 const RECONNECT_WINDOW_MS = 60 * 1000;
 const ROOM_TTL_MS = 30 * 60 * 1000; // 空房间 30 分钟后回收
-const DEFAULT_LOGIC = { size: 15, winLength: 5, firstPlayer: 1, turnSeconds: 0 };
 const PAUSED_MSG = '服务器维护中（已暂停新对局），请稍后再试';
 
 class RoomManager {
   constructor(io, opts = {}) {
     this.io = io;
-    this.getLogic = typeof opts.getLogic === 'function' ? opts.getLogic : () => ({ ...DEFAULT_LOGIC });
+    this.registry = opts.registry || defaultRegistry;
+    this.getLogic = typeof opts.getLogic === 'function' ? opts.getLogic : () => ({});
     this.rooms = new Map();         // code -> room
     this.byToken = new Map();       // playerToken -> { code, seat }
     this.retreatTimers = new Map(); // `${code}:${seat}` -> Timeout
@@ -27,7 +35,20 @@ class RoomManager {
     return code;
   }
 
-  // ---------- 对局计时（步时限制：超时由服务端自动落子） ----------
+  _cfgFor(room) {
+    const cfg = this.getLogic(room.gameId);
+    return cfg && typeof cfg === 'object' ? cfg : room.def.defaults;
+  }
+
+  _summary(room) {
+    try {
+      return room.def.describe(room.game && room.game.cfg ? room.game.cfg : this._cfgFor(room));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  // ---------- 计时器：步时（回合制） / 心跳 tick（实时） ----------
   _clearTurnTimer(room) {
     if (room?.turnTimer) {
       clearTimeout(room.turnTimer);
@@ -35,66 +56,105 @@ class RoomManager {
     }
   }
 
-  _resetGame(room) {
+  _clearTickTimer(room) {
+    if (room?.tickTimer) {
+      clearInterval(room.tickTimer);
+      room.tickTimer = null;
+    }
+  }
+
+  _clearTimers(room) {
     this._clearTurnTimer(room);
-    room.game.reset(this.getLogic());
+    this._clearTickTimer(room);
+  }
+
+  _resetGame(room) {
+    this._clearTimers(room);
+    room.game.reset(this._cfgFor(room));
     room.turnSeq = (room.turnSeq || 0) + 1;
   }
 
   _armTurnTimer(room) {
     this._clearTurnTimer(room);
+    if (room.def.family !== 'turn') return;
     if (room.status !== 'playing') return;
-    const sec = Number(this.getLogic().turnSeconds) || 0;
+    const cfg = this._cfgFor(room);
+    const sec = Number(cfg.turnSeconds) || 0;
     if (sec <= 0) return;
     const seq = room.turnSeq || 0;
     room.turnTimer = setTimeout(() => {
       room.turnTimer = null;
       if (this.rooms.get(room.code) !== room || room.status !== 'playing' || (room.turnSeq || 0) !== seq) return;
-      const n = room.game.size;
-      const empties = [];
-      for (let y = 0; y < n; y += 1) {
-        for (let x = 0; x < n; x += 1) {
-          if (room.game.board[y][x] === 0) empties.push({ x, y });
-        }
-      }
-      if (!empties.length) return;
-      const cell = empties[Math.floor(Math.random() * empties.length)];
       const color = room.game.current;
-      const res = room.game.play(cell.x, cell.y, color);
-      if (!res.ok) return;
-      room.game.lastMove.auto = true;
+      const res = room.game.autoMove(color);
+      if (!res || !res.ok) return;
       if (room.game.winner !== 0) {
         room.status = 'finished';
-        this._clearTurnTimer(room);
+        this._clearTimers(room);
       }
-      this.io.to(room.code).emit('turn-timeout', { color, x: cell.x, y: cell.y });
+      this.io.to(room.code).emit('turn-timeout', { color, x: res.x, y: res.y, pass: !!res.pass, gameId: room.gameId });
       this.broadcast(room);
       if (room.status === 'playing') this._armTurnTimer(room);
     }, sec * 1000);
     room.turnTimer.unref?.();
   }
 
-  _startGame(room) {
-    this._resetGame(room);
-    room.status = 'playing';
-    room.seats.forEach((s) => { if (s) s.ready = false; });
-    this.io.to(room.code).emit('game-start', { size: room.game.size, winLength: room.game.winLength });
-    this._armTurnTimer(room);
+  _startTick(room) {
+    this._clearTickTimer(room);
+    const cfg = this._cfgFor(room);
+    const ms = Math.max(30, Number(room.def.tickMs(cfg)) || 120);
+    const seq = room.turnSeq || 0;
+    room.tickTimer = setInterval(() => {
+      if (this.rooms.get(room.code) !== room || room.status !== 'playing' || (room.turnSeq || 0) !== seq) {
+        this._clearTickTimer(room);
+        return;
+      }
+      const res = room.game.tick();
+      if (!res || res.ok === false) return;
+      if (room.game.winner !== 0) {
+        room.status = 'finished';
+        this._clearTimers(room);
+      }
+      this.broadcast(room);
+    }, ms);
+    room.tickTimer.unref?.();
   }
 
-  _newRoom(host) {
+  _startGame(room) {
+    this._clearTimers(room);
+    room.game.reset(this._cfgFor(room));
+    room.turnSeq = (room.turnSeq || 0) + 1;
+    room.status = 'playing';
+    room.seats.forEach((s) => { if (s) s.ready = false; });
+    const cfg = this._cfgFor(room);
+    this.io.to(room.code).emit('game-start', {
+      gameId: room.gameId,
+      name: room.def.name,
+      family: room.def.family,
+      summary: this._summary(room),
+      turnSeconds: room.def.family === 'turn' ? Number(cfg.turnSeconds) || 0 : 0,
+      tickMs: room.def.family === 'realtime' ? Number(room.def.tickMs(cfg)) || 0 : 0,
+    });
+    if (room.def.family === 'realtime') this._startTick(room);
+    else this._armTurnTimer(room);
+  }
+
+  _newRoom(host, def) {
     const code = this._generateCode();
     const room = {
       code,
+      gameId: def.id,
+      def,
       seats: [
         { token: host.token, name: host.name, color: 1, connected: true, socketId: host.socketId, ready: false },
         null,
       ],
-      game: new Gomoku(this.getLogic()),
+      game: def.createEngine(this.getLogic(def.id) || def.defaults),
       status: 'waiting', // waiting | playing | finished
       createdAt: Date.now(),
       lastActive: Date.now(),
       turnTimer: null,
+      tickTimer: null,
       turnSeq: 0,
     };
     this.rooms.set(code, room);
@@ -142,7 +202,7 @@ class RoomManager {
   _deleteRoom(code) {
     const room = this.rooms.get(code);
     if (!room) return;
-    this._clearTurnTimer(room);
+    this._clearTimers(room);
     room.seats.forEach((s, i) => {
       if (s) this.byToken.delete(s.token);
       this._cancelRetreat(code, i);
@@ -157,8 +217,22 @@ class RoomManager {
     return {
       code: room.code,
       status: room.status,
+      gameId: room.gameId,
+      gameName: room.def.name,
+      family: room.def.family,
+      view: room.def.view,
+      summary: this._summary(room),
       players: room.seats.map((s, i) =>
-        s ? { name: s.name, color: s.color, connected: s.connected, ready: s.ready, isHost: i === 0 } : null
+        s
+          ? {
+            name: s.name,
+            color: s.color,
+            label: (room.def.seatNames || [])[i] || '',
+            connected: s.connected,
+            ready: s.ready,
+            isHost: i === 0,
+          }
+          : null
       ),
       game: room.game.snapshot(),
       shareUrl: this._shareUrl(room.code),
@@ -182,9 +256,18 @@ class RoomManager {
     }
   }
 
+  _pickDefForNewRoom(gameId) {
+    if (gameId === undefined || gameId === null || gameId === '') return { def: this.registry.defaultDef() };
+    const def = this.registry.get(gameId);
+    if (!def) return { error: `未知的游戏类型：${gameId}` };
+    return { def };
+  }
+
   createRoom(player) {
     if (this.paused) return { error: PAUSED_MSG };
-    const room = this._newRoom(player);
+    const picked = this._pickDefForNewRoom(player.game);
+    if (picked.error) return { error: picked.error };
+    const room = this._newRoom(player, picked.def);
     this.broadcast(room);
     return { room };
   }
@@ -216,12 +299,15 @@ class RoomManager {
 
   quickMatch(player) {
     if (this.paused) return { error: PAUSED_MSG };
+    const picked = this._pickDefForNewRoom(player.game);
+    if (picked.error) return { error: picked.error };
+    const def = picked.def;
     for (const room of this.rooms.values()) {
-      if (room.status === 'waiting' && room.seats[0]?.connected && room.seats[1] === null) {
+      if (room.gameId === def.id && room.status === 'waiting' && room.seats[0]?.connected && room.seats[1] === null) {
         return this.joinRoom(room.code, player);
       }
     }
-    return this.createRoom(player);
+    return this.createRoom({ ...player, game: def.id });
   }
 
   // 通过稳定 token 恢复断线前的座位（含 socket.id 变化的情况）
@@ -276,7 +362,8 @@ class RoomManager {
     return { ok: true };
   }
 
-  move(socketId, x, y) {
+  /** 统一输入入口：payload 结构由各游戏引擎解释（网格 {x,y} / 贪吃蛇 {dir} …） */
+  move(socketId, payload = {}) {
     const info = this.getBySocket(socketId);
     if (!info) return { error: '你不在任何房间' };
     const room = this.rooms.get(info.code);
@@ -285,13 +372,15 @@ class RoomManager {
     const seat = room.seats[info.seat];
     if (!seat || !seat.connected) return { error: '连接已断开' };
 
-    const result = room.game.play(x, y, seat.color);
-    if (!result.ok) return { error: result.reason };
-    if (room.game.winner !== 0) {
-      room.status = 'finished';
-      this._clearTurnTimer(room);
-    } else {
-      this._armTurnTimer(room);
+    const result = room.game.input(seat.color, payload || {});
+    if (!result || !result.ok) return { error: (result && result.reason) || '操作无效' };
+    if (room.def.family === 'turn') {
+      if (room.game.winner !== 0) {
+        room.status = 'finished';
+        this._clearTimers(room);
+      } else {
+        this._armTurnTimer(room);
+      }
     }
     this.broadcast(room);
     return { ok: true };
@@ -336,9 +425,15 @@ class RoomManager {
   }
 
   // ---------- 宏观调节 ----------
-  /** 逻辑变更后：等待中的房间立刻按新规则重开；对局中的保持本局规则，下一局生效 */
-  applyLogic() {
+  /**
+   * 某游戏的逻辑配置变更后：
+   * - 该游戏「等待中」的房间立刻按新规则重开；
+   * - 对局中的房间保持本局规则，下一局（再来一局 / 重新准备）生效；
+   * - 其他游戏的房间不受影响。传 '*' 或缺省表示全部游戏（重置全部配置时）。
+   */
+  applyLogic(gameId = '*') {
     for (const room of this.rooms.values()) {
+      if (gameId && gameId !== '*' && room.gameId !== gameId) continue;
       if (room.status === 'waiting') {
         this._resetGame(room);
         this.broadcast(room);
@@ -389,14 +484,26 @@ class RoomManager {
     };
   }
 
+  countByGame() {
+    const counts = {};
+    for (const def of this.registry.all()) counts[def.id] = 0;
+    for (const room of this.rooms.values()) {
+      counts[room.gameId] = (counts[room.gameId] || 0) + 1;
+    }
+    return counts;
+  }
+
   list() {
     return [...this.rooms.values()]
       .map((room) => ({
         code: room.code,
+        gameId: room.gameId,
+        gameName: room.def.name,
+        summary: this._summary(room),
         status: room.status,
-        size: room.game.size,
-        winLength: room.game.winLength,
         moveCount: room.game.moveCount,
+        size: room.game.size || room.game.cols || 0,
+        winLength: room.game.winLength || 0,
         createdAt: room.createdAt,
         lastActive: room.lastActive,
         connected: room.seats.filter((s) => s && s.connected).length,

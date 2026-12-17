@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0b1220" />
-  <title>联机游戏工作台 · 五子棋（匹配链接 × 游戏创作）</title>
+  <title>联机游戏工作台 · 多类型游戏框架（匹配链接 × 游戏创作）</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Ccircle cx='24' cy='24' r='10' fill='%23e8eefb'/%3E%3Ccircle cx='42' cy='42' r='10' fill='%23ffc857'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/style.css" />
 </head>
@@ -21,7 +21,7 @@
         <span class="brand-mark">⬟</span>
         <div class="brand-text">
           <strong>联机游戏工作台</strong>
-          <small>五子棋 · 匹配链接 × 游戏创作</small>
+          <small>多类型游戏框架 · 匹配链接 × 游戏创作</small>
         </div>
       </div>
       <nav class="topnav">
@@ -53,6 +53,14 @@
                 <button id="btnInviteJoin" class="btn btn-primary">输入昵称加入</button>
               </div>
 
+              <div class="game-pick">
+                <div class="game-pick-head">
+                  <span>选择要玩的游戏</span>
+                  <small id="gamePickHint">内置多种玩法引擎：回合制网格棋类 / 实时对战；规则可在下方「游戏创作区 · 底层逻辑」按游戏分别调整</small>
+                </div>
+                <div id="gameCards" class="game-cards" role="radiogroup" aria-label="游戏类型"></div>
+              </div>
+
               <div class="lobby-grid">
                 <div class="card">
                   <div class="card-icon">✚</div>
@@ -79,8 +87,8 @@
 
               <div class="lobby-rulebar">
                 <span class="rule-tag">当前规则</span>
-                <span id="lobbyRule">15×15 · 5 连获胜 · 黑棋先手 · 不限时</span>
-                <span class="rule-hint">改规则去下方「游戏创作区 · 底层逻辑」，点选即生效</span>
+                <span id="lobbyRule">正在加载游戏引擎…</span>
+                <span class="rule-hint">改规则去下方「游戏创作区 · 底层逻辑」，选中对应游戏点选即生效</span>
               </div>
 
               <div class="nickname-row">
@@ -93,9 +101,12 @@
             <!-- 房间 -->
             <div id="room" class="view hidden">
               <div class="room-header">
-                <div class="room-code-box">
-                  <span class="room-code-label">房间号</span>
-                  <strong id="roomCode">------</strong>
+                <div class="room-title-box">
+                  <span id="roomGameTag" class="room-game-tag">游戏</span>
+                  <div class="room-code-box">
+                    <span class="room-code-label">房间号</span>
+                    <strong id="roomCode">------</strong>
+                  </div>
                 </div>
                 <div class="room-actions">
                   <button id="btnShare" class="btn btn-primary">📋 复制分享链接</button>
@@ -112,11 +123,20 @@
                       <div class="result-card">
                         <div id="resultIcon" class="result-icon">🏆</div>
                         <div id="resultText" class="result-text">对局结束</div>
+                        <div id="resultSub" class="result-sub"></div>
                         <button id="btnRematch" class="btn btn-primary">再来一局</button>
                       </div>
                     </div>
                   </div>
-                  <div id="boardHint" class="board-hint">黑棋先手 · 点击交叉点落子</div>
+                  <div id="boardHint" class="board-hint">等待对局开始…</div>
+                  <div id="snakePad" class="snake-pad hidden" aria-label="方向控制">
+                    <span></span>
+                    <button type="button" data-dir="up" aria-label="向上">▲</button>
+                    <span></span>
+                    <button type="button" data-dir="left" aria-label="向左">◀</button>
+                    <button type="button" data-dir="down" aria-label="向下">▼</button>
+                    <button type="button" data-dir="right" aria-label="向右">▶</button>
+                  </div>
                 </div>
 
                 <aside class="side-panel">
@@ -140,8 +160,9 @@
 
                   <button id="btnReady" class="btn btn-primary btn-block">准备开始</button>
                   <div class="side-tips">
-                    <p>💡 分享链接会自动带上房间号，对方打开即可加入。</p>
+                    <p>💡 分享链接会自动带上房间号，对方打开即加入同一游戏类型。</p>
                     <p>🔄 掉线后 60 秒内刷新页面会自动回到对局。</p>
+                    <p>🎮 网格类点击落子；实时类用方向键 / WASD 或屏幕方向键。</p>
                   </div>
                 </aside>
               </div>
@@ -185,6 +206,7 @@
             <div class="ops-sub">
               <div class="ops-sub-head"><span>活跃房间</span><span id="roomCount">0</span></div>
               <div id="roomList" class="room-list"><div class="ops-empty">暂无房间</div></div>
+              <div id="opsGameDist" class="ops-game-dist"></div>
             </div>
 
             <div class="ops-sub">
@@ -228,25 +250,27 @@
             <!-- 底层逻辑 -->
             <div id="panel-logic" class="studio-panel">
               <div class="panel-lead">
-                <h3>底层逻辑</h3>
-                <p>直接改规则引擎：棋盘、连珠数、先手、步时。服务端权威判定随之切换；等待中的房间立即重开，对局中的下一局生效。</p>
+                <h3>底层逻辑 · 按游戏类型配置</h3>
+                <p>工作台是面向多类型游戏的框架：每个游戏是一个独立插件（回合制网格棋类、实时对战…），自带规则面板。先选游戏类型，再点选规则：服务端权威引擎随之切换；该游戏「等待中」的房间立刻重开，对局中的下一局生效，其他游戏不受影响。</p>
               </div>
-              <div class="field-row">
-                <div class="field"><label>棋盘尺寸</label><div class="seg" id="segSize"></div></div>
-                <div class="field"><label>连珠数（获胜所需）</label><div class="seg" id="segWin"></div></div>
+              <div class="block">
+                <div class="block-head"><h4>游戏类型</h4><span class="block-meta" id="logicGameMeta">-</span></div>
+                <div class="chip-row" id="logicGameTabs"></div>
+                <div class="game-desc" id="logicGameDesc"></div>
               </div>
-              <div class="field-row">
-                <div class="field"><label>先手</label><div class="seg" id="segFirst"></div></div>
-                <div class="field"><label>每步限时（超时自动落子）</label><div class="seg" id="segTurn"></div></div>
+              <div class="logic-grid" id="logicFields"></div>
+              <div class="block">
+                <div class="block-head"><h4>玩法预设</h4><span class="block-meta">一键套用整组参数</span></div>
+                <div class="chip-row" id="logicPresets"></div>
               </div>
-              <div class="logic-hint" id="logicHint">当前生效：15×15 · 5 连获胜 · 黑棋先手 · 不限时</div>
+              <div class="logic-hint" id="logicHint">当前生效：-</div>
             </div>
 
             <!-- 美术资源 -->
             <div id="panel-art" class="studio-panel hidden">
               <div class="panel-lead">
                 <h3>美术资源</h3>
-                <p>棋盘材质随时切换；不满意当前背景贴图？点「生成」让内置生成服务一次产出 4 张候选，预览满意再「采用」替换全站背景。</p>
+                <p>棋盘 / 竞技场材质随时切换；不满意当前背景贴图？点「生成」让内置生成服务一次产出 4 张候选，预览满意再「采用」替换全站背景。所有游戏类型共用这套视觉层。</p>
               </div>
               <div class="block">
                 <div class="block-head"><h4>棋盘材质</h4><span class="block-meta" id="artBoardCur">当前：原木</span></div>
@@ -268,7 +292,7 @@
             <div id="panel-music" class="studio-panel hidden">
               <div class="panel-lead">
                 <h3>音乐音效</h3>
-                <p>配乐与音效都由内置合成器即时生成，不依赖外部素材：生成候选 → 试听 → 采用；音效预设点一下即可试听并切换。</p>
+                <p>配乐与音效都由内置合成器即时生成，不依赖外部素材：生成候选 → 试听 → 采用；音效预设点一下即可试听并切换。行动音效同时用于落子 / 投放 / 转向 / 吃果实等操作反馈。</p>
               </div>
               <div class="block">
                 <div class="block-head"><h4>背景音乐（BGM 循环）</h4><span class="block-meta" id="bgmCur">当前：-</span></div>
@@ -280,7 +304,7 @@
                 <div id="bgmCandidates" class="cand-list"></div>
               </div>
               <div class="block">
-                <div class="block-head"><h4>落子音效</h4><span class="block-meta" id="sfxCur">当前：-</span></div>
+                <div class="block-head"><h4>行动音效（落子 / 投放 / 吃果实）</h4><span class="block-meta" id="sfxCur">当前：-</span></div>
                 <div class="gen-bar">
                   <button id="btnGenSfx" class="btn btn-primary btn-sm">🔊 合成 4 种候选</button>
                   <div class="chip-row" id="sfxPresets"></div>
@@ -301,10 +325,10 @@
             <div id="panel-fx" class="studio-panel hidden">
               <div class="panel-lead">
                 <h3>特效氛围</h3>
-                <p>落子动效、最后一手标记、胜利特效与全屏氛围粒子分层可选；也可以生成整套搭配方案一键采用。对局中立即生效。</p>
+                <p>行动动效、最后一手标记、胜利特效与全屏氛围粒子分层可选；也可以生成整套搭配方案一键采用。对局中立即生效，所有游戏类型共用。</p>
               </div>
               <div class="field-row">
-                <div class="field"><label>落子动效</label><div class="seg" id="segPlace"></div></div>
+                <div class="field"><label>行动动效</label><div class="seg" id="segPlace"></div></div>
                 <div class="field"><label>最后一手标记</label><div class="seg" id="segLast"></div></div>
               </div>
               <div class="field-row">
@@ -322,7 +346,7 @@
           </div>
 
           <div class="studio-foot">
-            <span class="studio-foot-note">改动保存在容器 <code>data/studio.json</code>（代码自动更新后仍保留）；规则类改动对下一局生效，其余即时生效于所有在线玩家。</span>
+            <span class="studio-foot-note">改动保存在容器 <code>data/studio.json</code>（代码自动更新后仍保留）；规则按游戏类型分别保存、对下一局生效，美术 / 音乐 / 特效即时生效于所有在线玩家。</span>
             <button id="btnStudioReset" class="btn btn-ghost btn-sm">重置全部创作配置</button>
           </div>
         </div>

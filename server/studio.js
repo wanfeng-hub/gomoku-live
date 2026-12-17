@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * 游戏创作区 · 状态与生成服务
- * - 持有 logic / art / music / fx 四层配置，改动立即广播到所有在线客户端
+ * 游戏创作区 · 状态与生成服务（多游戏框架版）
+ * - 逻辑层按游戏类型分桶：state.logic[gameId]，每个游戏插件自带 schema / 默认规则 / 校验
+ * - 美术 / 音乐 / 特效为全局创作层：改动立即广播到所有在线客户端
  * - 生成候选 → 用户「采用」→ 替换生效（生成结果只存草稿池，采用后才写入正式配置）
  * - 正式配置持久化到 data/studio.json（未跟踪文件，代码自动更新后仍保留）
  */
@@ -10,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const gen = require('./generator');
+const { registry } = require('./games');
 
 const DATA_FILE = process.env.STUDIO_FILE || path.join(__dirname, '..', 'data', 'studio.json');
 const PERSIST = process.env.STUDIO_PERSIST !== '0';
@@ -37,8 +39,10 @@ function presetById(list, id) {
   return p ? clone(p) : null;
 }
 
-function defaultLogic() {
-  return { size: 15, winLength: 5, firstPlayer: 1, turnSeconds: 0 };
+function defaultLogicMap() {
+  const out = {};
+  for (const def of registry.all()) out[def.id] = clone(def.defaults);
+  return out;
 }
 function defaultFx() {
   return { place: 'ripple', win: 'fireworks', last: 'dot', ambient: 'none' };
@@ -54,29 +58,11 @@ function defaultState() {
   return {
     revision: 1,
     updatedAt: null,
-    logic: defaultLogic(),
+    logic: defaultLogicMap(),
     art: { boardTheme: 'classic', background: null },
     music: defaultMusic(),
     fx: defaultFx(),
   };
-}
-
-function sanitizeLogic(input = {}, base = defaultLogic()) {
-  const out = { ...base };
-  const size = Number(input.size);
-  if (Number.isInteger(size) && size >= 5 && size <= 21) out.size = size;
-  const win = Number(input.winLength);
-  if (Number.isInteger(win) && win >= 3 && win <= 8) out.winLength = win;
-  out.winLength = Math.min(out.winLength, out.size);
-  if (input.firstPlayer !== undefined) {
-    const fp = Number(input.firstPlayer);
-    if (fp === 0 || fp === 1 || fp === 2) out.firstPlayer = fp;
-  }
-  if (input.turnSeconds !== undefined) {
-    const ts = Number(input.turnSeconds);
-    if (Number.isInteger(ts) && ts >= 0 && ts <= 300) out.turnSeconds = ts;
-  }
-  return out;
 }
 
 function sanitizeBgm(track) {
@@ -115,10 +101,22 @@ function sanitizeSfxLike(asset, kind) {
   return out;
 }
 
+function reviveLogic(raw, fallback) {
+  const out = {};
+  const rawLogic = raw && typeof raw === 'object' ? raw : {};
+  for (const def of registry.all()) {
+    let src = rawLogic[def.id];
+    // 兼容旧版本（只有五子棋时的扁平 logic 结构）
+    if (!src && def.id === 'gomoku' && rawLogic.size !== undefined) src = rawLogic;
+    out[def.id] = def.sanitize(src && typeof src === 'object' ? src : {}, fallback[def.id]);
+  }
+  return out;
+}
+
 function reviveState(raw) {
   const d = defaultState();
   if (!raw || typeof raw !== 'object') return d;
-  d.logic = sanitizeLogic(raw.logic || {}, d.logic);
+  d.logic = reviveLogic(raw.logic, d.logic);
   if (raw.art && typeof raw.art === 'object') {
     if (themeIds.has(raw.art.boardTheme)) d.art.boardTheme = raw.art.boardTheme;
     const bg = raw.art.background;
@@ -186,11 +184,22 @@ function init(opts = {}) {
 function publicState() {
   return clone(state);
 }
-function getLogic() {
-  return { ...state.logic };
+
+/** 取某个游戏的当前逻辑配置；不传 gameId 时返回默认游戏（向后兼容） */
+function getLogic(gameId) {
+  const def = registry.get(gameId) || registry.defaultDef();
+  const cfg = state.logic[def.id] || def.defaults;
+  return { ...cfg };
 }
+
 function catalog() {
-  return gen.catalog();
+  const base = gen.catalog();
+  return {
+    ...base,
+    defaultGame: registry.defaultDef().id,
+    games: registry.list(),
+    variant: 'multi-game-framework',
+  };
 }
 
 function commit(change = {}) {
@@ -206,9 +215,12 @@ function commit(change = {}) {
   return snapshot;
 }
 
-function setLogic(input) {
-  state.logic = sanitizeLogic(input || {}, state.logic);
-  return commit({ logic: true });
+/** 更新某个游戏的底层逻辑；input 中缺失字段沿用当前值 */
+function setLogic(gameId, input) {
+  const def = registry.get(gameId);
+  if (!def) throw new Error(`未知的游戏类型：${gameId || '(空)'}`);
+  state.logic[def.id] = def.sanitize(input || {}, state.logic[def.id] || def.defaults);
+  return commit({ logic: def.id });
 }
 
 function generate(kind, payload = {}) {
@@ -265,7 +277,7 @@ function apply(category, id) {
   if (cat === 'sfx' || cat === 'win') {
     const preset = (cat === 'sfx' ? gen.SFX_PRESETS : gen.WIN_PRESETS).find((p) => p.id === aid);
     const asset = draft && draft.kind === cat ? draft : preset;
-    if (!asset) throw new Error(`${cat === 'sfx' ? '落子音效' : '胜利音效'}候选不存在或已过期`);
+    if (!asset) throw new Error(`${cat === 'sfx' ? '行动音效' : '胜利音效'}候选不存在或已过期`);
     state.music[cat] = clone(asset);
     return commit({ music: true, [cat]: true });
   }
@@ -283,16 +295,30 @@ function apply(category, id) {
   throw new Error(`未知的应用类别：${cat || '(空)'}`);
 }
 
-function reset(category = 'all') {
+/**
+ * 重置：category = all | logic | art | background | music | fx
+ * opts.game 仅对 logic 生效：重置指定游戏的逻辑；不传则重置全部游戏逻辑
+ */
+function reset(category = 'all', opts = {}) {
   const c = String(category || 'all');
   if (c === 'all') {
     const rev = state.revision;
     state = defaultState();
     state.revision = rev;
-    return commit({ logic: true, art: true, music: true, fx: true, bgm: true });
+    return commit({ logic: '*', art: true, music: true, fx: true, bgm: true });
   }
-  if (c === 'logic') state.logic = defaultLogic();
-  else if (c === 'art') state.art = { boardTheme: 'classic', background: null };
+  if (c === 'logic') {
+    const gameId = opts.game ? String(opts.game) : '';
+    if (gameId) {
+      const def = registry.get(gameId);
+      if (!def) throw new Error(`未知的游戏类型：${gameId}`);
+      state.logic[def.id] = clone(def.defaults);
+      return commit({ logic: def.id });
+    }
+    state.logic = defaultLogicMap();
+    return commit({ logic: '*' });
+  }
+  if (c === 'art') state.art = { boardTheme: 'classic', background: null };
   else if (c === 'background') state.art.background = null;
   else if (c === 'music') state.music = defaultMusic();
   else if (c === 'fx') state.fx = defaultFx();

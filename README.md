@@ -1,15 +1,17 @@
-# 联机游戏工作台 · 五子棋
+# 联机游戏工作台 · 多类型游戏框架（v1.3.0）
 
 > **在线试玩地址（Sealos 部署，杭州区）：https://ofeqljtdcovk.sealoshzh.site/**
 >
-> 打开就是一体化集成页面：**01 匹配链接区**（大厅/对局 + 运行链路监控与调节）+ **02 游戏创作区**（底层逻辑 / 美术资源 / 音乐音效 / 特效氛围）。
+> 打开就是一体化集成页面：**01 匹配链接区**（选游戏类型 → 大厅/对局 + 运行链路监控与调节）+ **02 游戏创作区**（按游戏分桶的底层逻辑 / 美术资源 / 音乐音效 / 特效氛围）。
 > 创建房间后复制形如 `https://ofeqljtdcovk.sealoshzh.site/?room=ABC123` 的链接发给好友，点开即可联机。
+> **不是五子棋专用**：游戏规则以插件接入（`server/games/`），内置 5 种引擎——五子棋、四子棋、井字棋、黑白棋（回合制网格）与双人贪吃蛇（实时对战）。
 
-- **前端**：原生 HTML5 Canvas + 响应式 CSS + WebAudio 合成器 + 全屏特效覆盖层
+- **前端**：原生 HTML5 Canvas（通用网格渲染器 + 贪吃蛇渲染器）+ 响应式 CSS + WebAudio 合成器 + 全屏特效覆盖层
 - **后端**：Node.js 22 + Express + Socket.IO（WebSocket 实时同步）
-- **权威架构**：落子校验、回合控制、胜负判定全部在服务端，客户端无法作弊
-- **房间系统**：6 位房间号、创建房间、快速匹配、专属分享链接、步时限时（可选）、断线 60 秒重连
-- **运行链路监控**：代码源（GitHub）→ 运行容器（Sealos）→ 在线对局，三段状态与指标实时可见，并可一键调节
+- **多游戏插件框架**：每个游戏导出统一定义（元数据 / 规则字段 / 预设 / 校验 / 引擎工厂 / tick 周期），房间、匹配、断线重连、热更新、创作区表单、链路统计自动适配
+- **权威架构**：操作校验、回合/实时调度、胜负判定全部在服务端，客户端无法作弊
+- **房间系统**：6 位房间号、创建房间、快速匹配（按游戏类型隔离）、专属分享链接、回合限时、实时 tick、断线 60 秒重连
+- **运行链路监控**：代码源（GitHub）→ 运行容器（Sealos）→ 在线对局，三段状态与指标实时可见，并可一键调节；含各游戏房间分布
 - **创作区**：规则/美术/配乐/音效/特效全部可调，支持「生成候选 → 预览试听 → 采用替换」，实时同步给所有在线玩家
 
 ---
@@ -24,7 +26,7 @@ npm start
 # 打开 http://localhost:3000
 ```
 
-自测（规则引擎 + 创作区生成/采用 + 运行链路 + 双客户端联机 + 规则热更新，共 146 项断言）：
+自测（5 个插件定义/引擎规则 + 创作区生成/采用/分游戏逻辑 + 运行链路 + 多游戏双客户端联机 + 规则热更新隔离，共 330 项断言）：
 
 ```bash
 npm test
@@ -36,23 +38,27 @@ npm test
 
 ### 01 匹配链接区
 
-1. 输入昵称（仅存本机）→「创建房间」/「快速匹配」/ 输入 6 位房间号加入。
-2. 点「📋 复制分享链接」发给好友，好友打开即自动加入；双方「准备开始」后对弈。
-3. 右侧「运行链路监控」实时显示：代码源版本与同步状态、容器运行时长与内存、在线连接数、房间/对局统计、活跃房间列表。
-4. 「链路调节」：⟳ 立即检查更新、↻ 全员加载新版、⏸ 暂停/恢复新对局（维护开关）、✕ 解散全部房间、全员公告广播。
+1. 在「选择要玩的游戏」五张卡片里点选玩法（五子棋 / 四子棋 / 井字棋 / 黑白棋 / 双人贪吃蛇；卡片显示族别徽章与当前规则摘要）。
+2. 输入昵称（仅存本机）→「创建房间」/「快速匹配」（只匹配同类型等待房间）/ 输入 6 位房间号加入。
+3. 点「📋 复制分享链接」发给好友，好友打开即自动加入；双方「准备开始」后对弈。
+   - 棋类：点击棋盘落子（四子棋点列投放、黑白棋夹击翻转）；
+   - 贪吃蛇：方向键 / WASD / 屏幕方向键转向，服务端定时 tick 推进、吃果实变长、撞墙/撞身出局。
+4. 右侧「运行链路监控」实时显示：代码源版本与同步状态、容器运行时长与内存、在线连接数、房间/对局统计、活跃房间列表（含游戏名）、游戏分布。
+5. 「链路调节」：⟳ 立即检查更新、↻ 全员加载新版、⏸ 暂停/恢复新对局（维护开关）、✕ 解散全部房间、全员公告广播。
 
 ### 02 游戏创作区
 
 | 分页 | 能改什么 | 怎么“生成再替换” |
 | --- | --- | --- |
-| 🧩 底层逻辑 | 棋盘 9/13/15/19、连珠数 3/4/5/6、先手（黑/白/随机）、每步限时（不限/15/30/60 秒，超时服务端自动落子） | 点选即生效；等待中的房间立刻按新规则重开，对局中的下一局生效 |
-| 🎨 美术资源 | 棋盘材质（原木/墨玉/青瓷/暮紫）、页面背景贴图 | 选风格 + 填关键词 →「生成 4 张候选」→ 预览缩略图 →「采用」替换全站背景（或恢复默认） |
-| 🎵 音乐音效 | 背景音乐、落子音效、胜利音效；顶栏「♪ 音乐」本地静音 | BGM：选风格 →「生成 3 首候选」→ 试听（本地 14 秒）→ 采用；音效：生成候选或点预设，即听即用 |
-| ✨ 特效氛围 | 落子动效（涟漪/弹跳/星屑/无）、最后一手标记、胜利特效（烟花/彩带/光环）、氛围粒子（浮尘/萤火/星屑） | 单项点选即生效；也可「生成 3 套搭配方案」一键采用 |
+| 🧩 底层逻辑 | **按游戏页签分别调参**（字段由插件 schema 自动生成）：五子棋 棋盘 9/13/15/19 · 连珠 3/4/5/6 · 先手 · 步时；四子棋 列/行/连子/先手/步时；井字棋 尺寸/连子/先手/步时；黑白棋 棋盘/先手/步时；贪吃蛇 竞技场 15/19/23/27 · 节奏 80–200ms · 撞墙/穿墙；每个游戏附一键预设 | 点选即生效（`POST /api/studio/logic {game,…}`）；只重开该游戏等待中的房间，对局中的下一局生效，其他游戏不受影响 |
+| 🎨 美术资源 | 棋盘材质（原木/墨玉/青瓷/暮紫）、页面背景贴图（全局） | 选风格 + 填关键词 →「生成 4 张候选」→ 预览缩略图 →「采用」替换全站背景（或恢复默认） |
+| 🎵 音乐音效 | 背景音乐、行动音效（落子/投放/吃果实共用）、胜利音效；顶栏「♪ 音乐」本地静音 | BGM：选风格 →「生成 3 首候选」→ 试听（本地 14 秒）→ 采用；音效：生成候选或点预设，即听即用 |
+| ✨ 特效氛围 | 行动动效（涟漪/弹跳/星屑/无）、最后一手标记、胜利特效（烟花/彩带/光环）、氛围粒子（浮尘/萤火/星屑） | 单项点选即生效；也可「生成 3 套搭配方案」一键采用 |
 
-- 支持的风格：美术 8 种（水墨/极光/星河/木纹/赛博/林间/熔岩/宣纸）；配乐 5 种（国风/空灵/街机/摇篮/漫游/随机）；落子音效 4 类候选 + 5 预设；胜利音效 3 类候选 + 4 预设；特效搭配 6 套风格池。
+- 美术/音乐/音效/特效是**全局资源**，对所有游戏房间一致生效；底层逻辑按游戏独立保存。
+- 支持的风格：美术 8 种（水墨/极光/星河/木纹/赛博/林间/熔岩/宣纸）；配乐 5 种（国风/空灵/街机/摇篮/漫游/随机）；行动音效 4 类候选 + 5 预设；胜利音效 3 类候选 + 4 预设；特效搭配 6 套风格池。
 - 生成全部由本地程序化算法（seeded PRNG）完成，**不依赖外部素材或 API Key**；同一 seed 可复现。
-- 正式配置保存在 `data/studio.json`（已加入 `.gitignore`，代码自动更新不会覆盖）；候选草稿只存内存，服务重启后需重新生成。
+- 正式配置保存在 `data/studio.json`（已加入 `.gitignore`，代码自动更新不会覆盖）；旧版扁平配置会自动迁移为 `logic.gomoku`；候选草稿只存内存，服务重启后需重新生成。
 - 想用更写实的贴图：在对话里说「用 AI 重绘背景」，由助手用图像生成能力产出后提交上线。
 
 ---
@@ -119,10 +125,14 @@ npm test
 gomoku-live/
 ├── server/
 │   ├── index.js        # Express + Socket.IO 入口、/api/version、/api/ops、/api/studio*、/api/admin/*
-│   ├── rooms.js        # 房间管理、断线重连、步时计时、规则热更新、维护/解散
-│   ├── gomoku.js       # 参数化五子棋规则引擎（size / winLength / firstPlayer）
+│   ├── rooms.js        # 房间管理、断线重连、回合限时、实时 tick、按游戏热更新、维护/解散
+│   ├── games/
+│   │   ├── index.js    # 游戏注册表 + 插件定义（gomoku / connect4 / tictactoe，引入 reversi / snake）
+│   │   ├── grid.js     # 通用网格引擎 GridGame（N 连判胜 + gravity 重力投放，参数化 cols/rows/winLength）
+│   │   ├── reversi.js  # 黑白棋引擎（夹击翻转 / 自动跳过 / 终局数子）
+│   │   └── snake.js    # 实时对战引擎（双蛇 tick / 食物生长 / 撞墙撞身迎头 / 可选穿墙）
 │   ├── generator.js    # 创作区生成器：程序化 SVG 壁纸、生成式编曲、音效参数、特效搭配
-│   ├── studio.js       # 创作区状态：草稿池、采用/重置、data/studio.json 持久化
+│   ├── studio.js       # 创作区状态：按游戏分桶的逻辑配置、草稿池、采用/重置、data/studio.json 持久化
 │   └── updater.js      # 在线自更新（检查 GitHub 并同步磁盘代码）
 ├── scripts/
 │   ├── start.sh        # 幂等启动脚本（Sealos Arguments 用）
@@ -131,19 +141,42 @@ gomoku-live/
 ├── public/
 │   ├── index.html      # 一体化集成页面（01 匹配链接区 + 02 游戏创作区）
 │   ├── style.css       # 响应式样式
-│   ├── client.js       # 大厅/房间/棋盘/链路监控与调节/版本提示
-│   └── studio.js       # 创作区面板、WebAudio 合成器、特效覆盖层、背景应用
-├── test/simulate.js    # 端到端回归测试
+│   ├── client.js       # 游戏卡片、大厅/房间、通用网格与贪吃蛇渲染、输入、链路监控与调节
+│   └── studio.js       # 创作区面板（动态逻辑表单）、WebAudio 合成器、特效覆盖层、背景应用
+├── test/simulate.js    # 端到端回归测试（330 项断言）
 ├── sealos/app.yaml     # Sealos / K8s 部署清单
 ├── Dockerfile
-├── WORKFLOW.md         # 可复用搭建与迭代工作流（含阶段 1B 集成页面规范）
+├── WORKFLOW.md         # 可复用搭建与迭代工作流（含阶段 1A 插件契约、阶段 1B 集成页面规范）
 ├── CHANGELOG.md        # 改进对话记录
 └── README.md
 ```
 
-## 六、扩展为多游戏工作台
+## 六、扩展新游戏类型（插件）
 
-`server/rooms.js` 中每个房间持有 `game` 对象（当前为 `Gomoku`），只要新游戏实现 `reset(cfg) / play(x,y,color) / snapshot()` 即可替换 `new Gomoku(...)` 接入；规则引擎构造参数来自 `studio.getLogic()`。创作区的逻辑分页、棋盘渲染与特效面板可按新游戏字段扩展。
+游戏类型 = `server/games/<id>.js` 的一个插件模块，导出定义对象：
+
+```js
+module.exports = {
+  id: 'mygame', name: '我的游戏', family: 'turn',      // 或 'realtime'
+  familyName: '回合制', view: 'grid',                   // 渲染器：grid / snake
+  tagline: '一句话卖点', desc: '规则说明', tags: ['…'],
+  seatNames: ['黑方', '白方'],
+  fields: [{ key: 'size', label: '棋盘', type: 'select', options: [{ id: 9, name: '9×9' }] }],
+  presets: [{ id: 'classic', name: '经典', cfg: { size: 9 } }],
+  defaults: { size: 9 },
+  sanitize(input, base) { /* 白名单收敛 */ return { size: Number(input.size) || base.size }; },
+  describe(cfg) { return `${cfg.size}×${cfg.size}`; },
+  createEngine(cfg) { return new MyEngine(cfg); },
+  tickMs(cfg) { return 100; },                          // 仅 realtime 需要
+};
+// 引擎需实现：reset(cfg?) / input(color, payload) / snapshot()；
+// turn 家族另需 autoMove(color)；realtime 家族另需 tick()。
+```
+
+1. 写好引擎后，在 `server/games/index.js` 的 `defs` 里注册。
+2. 直接复用 `GridGame`（加 `gravity: true` 就是四子棋式重力投放）或仿照 `snake.js` 写实时引擎。
+3. 房间/匹配/断线重连/逻辑面板/监控统计会自动适配；新 `view` 才需要在 `public/client.js` 的 `drawBoard` 与输入分支里补渲染。
+4. 在 `test/simulate.js` 添加规则与房间用例，`npm test` 全绿即可上线。
 
 ---
 
@@ -153,19 +186,19 @@ gomoku-live/
 | --- | --- | --- |
 | GET | `/health` | 健康检查 + 房间统计 + 自更新状态 |
 | GET | `/api/version` | 当前线上版本（短 commit）与自更新状态 |
-| GET | `/api/ops` | 运行链路监控快照：版本、updater、在线数、房间统计与列表、进程信息、公告、维护状态 |
-| GET | `/api/studio` | 创作区正式配置 + 选项目录（catalog） |
-| POST | `/api/studio/logic` | 修改底层逻辑（size / winLength / firstPlayer / turnSeconds） |
-| POST | `/api/studio/generate` | 生成候选：`kind` ∈ `art / music / sfx / win / fx` |
+| GET | `/api/ops` | 运行链路监控快照：版本、updater、在线数、房间统计与列表、`games` 分布、进程信息、公告、维护状态 |
+| GET | `/api/studio` | 创作区正式配置 + 选项目录（`catalog.games` 为全部游戏定义、`defaultGame`、`variant`） |
+| POST | `/api/studio/logic` | 修改指定游戏底层逻辑：`{game, …字段}`（未知游戏 400） |
+| POST | `/api/studio/generate` | 生成候选：`kind` ∈ `art / music / sfx / win / fx`（全局资源） |
 | POST | `/api/studio/apply` | 采用候选或预设：`category` ∈ `background / boardTheme / bgm / sfx / win / fx / fxPlace / fxWin / fxLast / fxAmbient` |
-| POST | `/api/studio/reset` | 重置：`all / logic / art / background / music / fx` |
+| POST | `/api/studio/reset` | 重置：`category` ∈ `all / logic / art / background / music / fx`；`logic` 可带 `game` 只重置该游戏 |
 | POST | `/api/admin/update` | 立即检查更新（`UPDATE_TOKEN` 可保护） |
 | POST | `/api/admin/broadcast-refresh` | 全员加载新版 |
 | POST | `/api/admin/maintenance` | 暂停/恢复新对局 |
 | POST | `/api/admin/close-rooms` | 解散全部房间 |
 | POST | `/api/admin/announce` | 全员公告 |
 
-Socket.IO 事件：`create-room / join-room / quick-match / rejoin / ready / move / rematch / leave-room`；
+Socket.IO 事件：`create-room / join-room / quick-match / rejoin / ready / input（别名 move）/ rematch / leave-room`（`create-room / join-room / quick-match` 可带 `game` 指定游戏类型）；
 服务端下发：`room-update / game-start / opponent-away / opponent-left / turn-timeout / room-dissolved / studio-update / announce / force-refresh / ops-changed / server-restarting`。
 
 ---
@@ -185,4 +218,4 @@ Socket.IO 事件：`create-room / join-room / quick-match / rejoin / ready / mov
 - 需要新增能力（新风格、新可调项、新玩法）时由我改代码 → `npm test` → `git push` → 容器 15 秒内自动同步 → 页面提示「✨ 新版本已就绪，点击刷新」。
 - 一键发布：`sh scripts/publish.sh`（`GH_TOKEN` 仅首次建仓/推送需要）。
 
-**`WORKFLOW.md`** 是完整的搭建与迭代模板（阶段 0 需求 → 1 基础版 → 1B 集成页面规范 → 2 GitHub 建仓 → 3 Sealos 部署 → 4 改进对话），下次做新的网页联机游戏时直接调取。
+**`WORKFLOW.md`** 是完整的搭建与迭代模板（阶段 0 需求 → 1 基础版 → 1A 多游戏插件框架 → 1B 集成页面规范 → 2 GitHub 建仓 → 3 Sealos 部署 → 4 改进对话），下次做新的网页联机游戏时直接调取。

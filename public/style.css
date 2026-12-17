@@ -448,16 +448,65 @@ input::placeholder { color: #5f6f8c; }
   pointer-events: none; user-select: none;
 }
 
+/* ========== 多游戏框架：游戏选择 / 动态逻辑面板 / 贪吃蛇控制 ========== */
+.game-pick { margin-bottom: 14px; }
+.game-pick-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.game-pick-head span { font-size: 13px; font-weight: 700; color: var(--text); }
+.game-pick-head small { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.game-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.game-card {
+  text-align: left; background: rgba(8, 13, 24, .62); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 11px; color: var(--text); font-family: inherit; cursor: pointer;
+  display: flex; flex-direction: column; gap: 5px; min-width: 0;
+  transition: border-color .15s, background .15s, transform .15s;
+}
+.game-card:hover { border-color: var(--primary); transform: translateY(-1px); }
+.game-card.active { border-color: var(--accent); background: rgba(255, 200, 87, .08); box-shadow: 0 0 0 1px rgba(255, 200, 87, .25) inset; }
+.game-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.game-card-top strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; flex: none; }
+.game-badge.turn { color: #bcd4ff; border-color: rgba(79, 140, 255, .45); background: rgba(79, 140, 255, .12); }
+.game-badge.realtime { color: #9be7c4; border-color: rgba(52, 211, 153, .45); background: rgba(52, 211, 153, .1); }
+.game-card-tagline { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.game-card-rule { font-size: 10.5px; color: #d9c79a; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.room-title-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.room-game-tag {
+  font-size: 11.5px; font-weight: 700; color: #0b1220; background: linear-gradient(135deg, #ffd166, #f5a623);
+  padding: 3px 10px; border-radius: 999px; white-space: nowrap; letter-spacing: .3px;
+}
+.result-sub { font-size: 12.5px; color: var(--muted); margin: -12px 0 16px; }
+.result-sub:empty { display: none; }
+
+.snake-pad {
+  margin-top: 12px; display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 40px);
+  gap: 6px; justify-content: center;
+}
+.snake-pad button {
+  background: rgba(8, 13, 24, .72); border: 1px solid var(--line); color: var(--text); border-radius: 10px;
+  font-size: 15px; cursor: pointer; font-family: inherit; transition: border-color .15s, background .15s;
+  touch-action: manipulation;
+}
+.snake-pad button:hover, .snake-pad button:active { border-color: var(--primary); background: rgba(79, 140, 255, .18); }
+
+.logic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-bottom: 14px; }
+.game-desc { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 8px; }
+#logicGameTabs .chip { font-weight: 600; }
+.ops-game-dist { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.6; word-break: break-all; }
+.ops-game-dist:empty { display: none; }
+
 /* ========== 响应式 ========== */
 @media (max-width: 1040px) {
   .match-layout { grid-template-columns: 1fr; }
   .ops-panel { position: static; max-height: none; }
+  .game-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 860px) {
   .topnav { display: none; }
   .cand-grid { grid-template-columns: repeat(2, 1fr); }
   .swatch-row { grid-template-columns: repeat(2, 1fr); }
+  .game-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
@@ -479,6 +528,7 @@ input::placeholder { color: #5f6f8c; }
   .side-panel { order: -1; }
   .board-panel { padding: 10px; }
   .field-row { grid-template-columns: 1fr; gap: 12px; }
+  .logic-grid { grid-template-columns: 1fr; gap: 12px; }
   .studio-panels { padding: 14px 12px 4px; }
   .studio-tab { padding: 9px 10px; font-size: 12.5px; }
   .metric-grid { grid-template-columns: repeat(3, 1fr); }
@@ -493,4 +543,8 @@ input::placeholder { color: #5f6f8c; }
   .topbar-right { gap: 6px; }
   #connText { display: none; }
   .gen-bar .input { min-width: 130px; }
+  .game-card-rule { display: none; }
+  .game-cards { gap: 6px; }
+  .game-card { padding: 9px; }
+  .snake-pad { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 46px); }
 }
