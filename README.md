@@ -150,6 +150,7 @@ server/updater.js 发现新 commit → git fetch + reset --hard
 页面顶部出现「✨ 新版本已就绪，点击刷新」
 ```
 
+- 一键发布：`sh scripts/publish.sh`（推送 → 触发更新 → 校验版本；`PUBLIC_BASE_URL` / `UPDATE_TOKEN` 可覆盖）
 - 立即触发：`POST /api/admin/update`（设置 `UPDATE_TOKEN` 时需带 `x-update-token` 头）
 - 查看状态：`GET /api/version` 或 `GET /health`（含 `enabled` / `lastCheck` / `updateCount`）
 - 每轮改动记入 `CHANGELOG.md`

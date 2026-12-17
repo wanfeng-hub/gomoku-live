@@ -157,7 +157,9 @@ server/updater.js 发现新 commit
 前端每 20s 查 /api/version，版本变化即显示「✨ 新版本已就绪，点击刷新」
 ```
 
+- 一键发布脚本 `scripts/publish.sh`：推送 → 触发更新 → 校验线上版本（`PUBLIC_BASE_URL` / `UPDATE_TOKEN` 可覆盖）。
 - 也可 `POST /api/admin/update` 主动立即触发一次检查；设置 `UPDATE_TOKEN` 后需带 `x-update-token` 头。
+- 线上首次从旧版本升级时，需在 Sealos 应用管理里**重启一次容器**（之后闭环全自动）。
 - 静态资源响应带 `Cache-Control: no-cache`，保证刷新必拿最新版本。
 - 后端重启时通过 `server-restarting` 事件提示客户端，对局中不会静默断线。
 
