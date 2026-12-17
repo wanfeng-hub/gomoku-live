@@ -177,6 +177,7 @@ server/updater.js 发现新 commit
 ```
 
 - 一键发布脚本 `scripts/publish.sh`：推送 → 触发更新 → 校验线上版本（`PUBLIC_BASE_URL` / `UPDATE_TOKEN` 可覆盖）。
+- **已实测闭环（2026-12-17）**：`git push` 后约 15 秒，容器自动 `fetch + reset`；`/api/version` 的 `version` 变化、`updateCount` 递增、`lastError: null`；页面右下角版本角标同步显示新 commit；全程无需操作 Sealos。线上已切为幂等启动命令 + `AUTO_UPDATE=1`。
 - 也可 `POST /api/admin/update` 主动立即触发一次检查；设置 `UPDATE_TOKEN` 后需带 `x-update-token` 头。
 - 线上首次从旧版本升级时，需在 Sealos 应用管理里**重启一次容器**（之后闭环全自动）。
 - 静态资源响应带 `Cache-Control: no-cache`，保证刷新必拿最新版本。
@@ -218,6 +219,7 @@ server/updater.js 发现新 commit
 | 容器重启后一直 CrashLoop | 启动命令用了非幂等 `git clone` 到已存在目录；改用 `scripts/start.sh` |
 | 表单输入变成 `hello-worldgomoku-live` | 网页自动化里 `type` 是追加；先 DOM 聚焦 + Ctrl+A 再输入 |
 | 改进后刷新看不到变化 | 缺 `updater.js` / `start.sh`，或静态资源被浏览器缓存；检查 `Cache-Control: no-cache` |
+| `refusing to allow a Personal Access Token to create or update workflow` | PAT 缺 `workflow` scope，推送 `.github/workflows/*` 被拒；用 `git filter-branch` 从历史移除该目录（本项目已移除 `docker-publish.yml`，备用构建非必需）或让用户补 `workflow` scope |
 
 ---
 

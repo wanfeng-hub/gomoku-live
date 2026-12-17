@@ -16,6 +16,13 @@
 
 ---
 
+## v1.1.2 · 2026-12-17 · 页面版本角标 · 推送即上线闭环实测
+
+- 页面右下角新增版本角标（显示当前线上 commit，`/api/version` 驱动；代码推送后随自更新自动变化）
+- 实测闭环：`git push` → 容器 15s 内自动 `fetch + reset` → `/api/version` 版本号自动变化（updateCount 1，lastError null）→ 刷新页面即见新 UI，全程无需操作 Sealos
+- 线上已从旧启动命令（非幂等 `git clone`）切换为幂等启动命令并开启 `AUTO_UPDATE=1`
+- 记录：PAT 无 `workflow` scope 时推送 `.github/workflows/*` 会被拒，已从历史移除备用 workflow 文件
+
 ## v1.1.1 · 2026-12-17 · 工作流分工修正：用户只授权，不建仓库
 
 - 明确约定：**GitHub 建仓与推送由我直接对接 GitHub 完成**，用户不做「打开 github.com/new 建空仓库」这类操作
